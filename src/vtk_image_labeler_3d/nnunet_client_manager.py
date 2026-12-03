@@ -98,10 +98,11 @@ class NewDatasetDialog(QDialog):
                 self.show_error_popup("⚠ Error: 'name' must be alphanumeric and contain no spaces.")
                 return
 
-            # **Validation 3: Check if "tensorImageSize" is either "2D" or "3D"**
-            if dataset_data["tensorImageSize"] not in ["2D", "3D"]:
-                self.show_error_popup("⚠ Error: 'tensorImageSize' must be either '2D' or '3D'.")
+            # This app only creates 3D datasets.
+            if str(dataset_data.get("tensorImageSize", "")).upper() != "3D":
+                self.show_error_popup("⚠ Error: 'tensorImageSize' must be '3D'.")
                 return
+            dataset_data["tensorImageSize"] = "3D"
 
             # **Validation 4: Ensure "labels" contains "background" with value 0**
             if "background" not in dataset_data["labels"] or dataset_data["labels"]["background"] != 0:
@@ -1126,14 +1127,23 @@ class nnUNetDatasetManager(BaseObject):
             new_dataset = dialog.new_dataset
             if new_dataset:
 
-                # add fiel_ending
-                new_dataset["file_ending"] =".mha"
+                # 3D datasets store volumes.
+                new_dataset["tensorImageSize"] = "3D"
+                new_dataset["file_ending"] = ".mha"
 
                 try:
                     response_data = nnunet_service.post_dataset_json(self.get_server_url(), new_dataset)
 
                     # dataset from the server
                     new_dataset = response_data["dataset"]
+                    if not self._is_3d_dataset(new_dataset):
+                        self.log_message.emit("ERROR", "The server did not return a 3D dataset.")
+                        QMessageBox.warning(
+                            self.main_widget,
+                            "New Dataset",
+                            "Only 3D datasets are shown. The server response was not a 3D dataset.",
+                        )
+                        return
 
                     self.datasets.append(new_dataset)  # Add new dataset to list
                     self._populate_dataset_dropdown(preferred_dataset_id=new_dataset["id"])
@@ -1176,9 +1186,17 @@ class nnUNetDatasetManager(BaseObject):
                 yield str(obj)
         return " ".join(_collect(dataset))
 
+    def _is_3d_dataset(self, dataset):
+        if not isinstance(dataset, dict):
+            return False
+        return str(dataset.get("tensorImageSize") or "").strip().upper() == "3D"
+
+    def _keep_3d_datasets(self, datasets):
+        return [d for d in (datasets or []) if self._is_3d_dataset(d)]
+
     def _filtered_datasets(self):
         query = (self.dataset_filter_edit.text() or "").strip().lower()
-        datasets = list(self.datasets or [])
+        datasets = self._keep_3d_datasets(self.datasets)
         if not query:
             return datasets
         return [d for d in datasets if query in self._dataset_search_text(d).lower()]
@@ -1995,7 +2013,9 @@ class nnUNetDatasetManager(BaseObject):
                 title="Connecting",
                 label="Connecting to server and fetching dataset list...",
             ):
-                self.datasets = nnunet_service.get_dataset_json_list(self.get_server_url(), 5)
+                self.datasets = self._keep_3d_datasets(
+                    nnunet_service.get_dataset_json_list(self.get_server_url(), 5)
+                )
 
             self._set_connection_ui_state(True)
             self._set_server_command_buttons_enabled(True)

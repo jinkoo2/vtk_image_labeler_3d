@@ -97,6 +97,30 @@ class NnUNetLoginDialog(QDialog):
         reg_row.addStretch(1)
         layout.addLayout(reg_row)
 
+        # Same account-console page as Register. Keycloak's sign-in screen
+        # has Forgot Password; a direct reset URL needs an auth session and PKCE.
+        forgot_row = QHBoxLayout()
+        forgot_label = QLabel("Forgot your password?")
+        self.forgot_password_button = QPushButton("Forgot Password")
+        self.forgot_password_button.setFlat(True)
+        self.forgot_password_button.setAutoDefault(False)
+        self.forgot_password_button.setDefault(False)
+        self.forgot_password_button.setCursor(Qt.PointingHandCursor)
+        self.forgot_password_button.setStyleSheet(
+            "QPushButton { color: #1565c0; text-align: left; }"
+        )
+        self.forgot_password_button.setToolTip(
+            "Open the myphysics sign-in page in your browser, then choose Forgot Password"
+        )
+        self.forgot_password_button.clicked.connect(self._on_forgot_password_clicked)
+        if not registration_url:
+            self.forgot_password_button.setEnabled(False)
+            self.forgot_password_button.setToolTip("Registration URL is not configured")
+        forgot_row.addWidget(forgot_label)
+        forgot_row.addWidget(self.forgot_password_button)
+        forgot_row.addStretch(1)
+        layout.addLayout(forgot_row)
+
         self.email_edit.returnPressed.connect(self.password_edit.setFocus)
         # Do not also connect password returnPressed -> login. Login is the
         # dialog default button, so Enter already fires accepted once; wiring
@@ -123,6 +147,28 @@ class NnUNetLoginDialog(QDialog):
             "Click Register on that page, verify your email, then return "
             "here and log in with your new email and password.",
         )
+        self._open_url(url)
+
+    def _on_forgot_password_clicked(self):
+        url = self.registration_url
+        if not url:
+            QMessageBox.information(
+                self,
+                "Forgot Password",
+                "No sign-in URL is configured.\n"
+                "Ask an administrator to reset your password.",
+            )
+            return
+        QMessageBox.information(
+            self,
+            "Forgot Password",
+            "Your browser will open the myphysics sign-in page.\n\n"
+            "Click Forgot Password on that page and follow the email "
+            "instructions. Then return here and log in with your new password.",
+        )
+        self._open_url(url)
+
+    def _open_url(self, url: str):
         ok = QDesktopServices.openUrl(QUrl(url))
         if not ok:
             webbrowser.open(url)
